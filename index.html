@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Robinhood Testnet Dashboard</title>
+
+<!-- ✅ FIXED Ethers v5 -->
+<script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+
+<style>
+body {
+  font-family: 'Segoe UI', sans-serif;
+  background: linear-gradient(135deg, #1e1e2f, #2c2c54);
+  color: #fff;
+  margin: 0;
+}
+
+.container {
+  max-width: 600px;
+  margin: 50px auto;
+  text-align: center;
+}
+
+.card {
+  background: #2f2f4f;
+  padding: 20px;
+  border-radius: 12px;
+  box-shadow: 0 0 20px rgba(0,0,0,0.4);
+}
+
+button {
+  margin: 8px;
+  padding: 12px 18px;
+  border: none;
+  border-radius: 8px;
+  background: #4CAF50;
+  color: white;
+  font-weight: bold;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+button:hover {
+  transform: scale(1.05);
+  background: #45a049;
+}
+
+.info {
+  margin-top: 20px;
+}
+
+#status {
+  margin-top: 20px;
+  padding: 10px;
+  background: #111;
+  border-radius: 8px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+  <h1>🚀 Robinhood Testnet</h1>
+
+  <div class="card">
+    <button id="connectBtn">Connect Wallet</button>
+    <button id="mintBtn">Mint Token A</button>
+    <button id="liquidityBtn">Add Liquidity</button>
+    <button id="swapBtn">Swap A → B</button>
+  </div>
+
+  <div class="info">
+    <p id="account">Account: Not connected</p>
+    <p id="balances">Token A: - | Token B: -</p>
+  </div>
+
+  <div id="status">Status: Ready</div>
+</div>
+
+<script>
+let provider, signer, accountAddress;
+
+// 🔗 CONTRACTS
+const TOKEN_A = "0xb08eBD553E5c650CE115fA0bae035873A4e553f9";
+const TOKEN_B = "0x8214e06EF021b79C2e894C60BF4DfC3bd3D75082";
+const ROUTER  = "0xC9AB607Ef6D7cDb65F9E03B05538c543e6cF5C68";
+
+// 📜 ABI
+const tokenABI = [
+  "function mint(uint256 amount)",
+  "function approve(address spender, uint256 amount)",
+  "function balanceOf(address owner) view returns (uint256)"
+];
+
+const routerABI = [
+  "function swap(address tokenIn, address tokenOut, uint256 amountIn)",
+  "function addLiquidity(address tokenA, address tokenB, uint256 amountA, uint256 amountB)"
+];
+
+// 🟢 STATUS
+function setStatus(msg) {
+  document.getElementById("status").innerText = "Status: " + msg;
+}
+
+// 🔍 WALLET DETECTION
+async function detectWallet() {
+  if (window.ethereum) {
+    return window.ethereum; // MetaMask / Brave
+  }
+
+  if (window.injectedWeb3 && window.injectedWeb3.enkrypt) {
+    return await window.injectedWeb3.enkrypt.enable("Robinhood Testnet");
+  }
+
+  throw new Error("No wallet found. Install MetaMask or Enkrypt.");
+}
+
+// 🔌 CONNECT
+async function connectWallet() {
+  try {
+    const wallet = await detectWallet();
+
+    provider = new ethers.providers.Web3Provider(wallet);
+    await provider.send("eth_requestAccounts", []);
+
+    signer = provider.getSigner();
+    accountAddress = await signer.getAddress();
+
+    document.getElementById("account").innerText =
+      "Account: " + accountAddress;
+
+    setStatus("Wallet connected ✅");
+    updateBalances();
+
+  } catch (err) {
+    console.error(err);
+    setStatus("Connection failed ❌");
+  }
+}
+
+// 💰 BALANCE
+async function updateBalances() {
+  if (!signer) return;
+
+  const tokenA = new ethers.Contract(TOKEN_A, tokenABI, signer);
+  const tokenB = new ethers.Contract(TOKEN_B, tokenABI, signer);
+
+  const balA = await tokenA.balanceOf(accountAddress);
+  const balB = await tokenB.balanceOf(accountAddress);
+
+  document.getElementById("balances").innerText =
+    `Token A: ${ethers.utils.formatEther(balA)} | Token B: ${ethers.utils.formatEther(balB)}`;
+}
+
+// 🪙 MINT
+async function mintToken() {
+  try {
+    setStatus("Minting...");
+    const token = new ethers.Contract(TOKEN_A, tokenABI, signer);
+    const tx = await token.mint(ethers.utils.parseEther("1000"));
+    await tx.wait();
+    setStatus("Mint success ✅");
+    updateBalances();
+  } catch (err) {
+    console.error(err);
+    setStatus("Mint failed ❌");
+  }
+}
+
+// 💧 ADD LIQUIDITY
+async function addLiquidity() {
+  try {
+    const amount = ethers.utils.parseEther("1");
+
+    const tokenA = new ethers.Contract(TOKEN_A, tokenABI, signer);
+    const tokenB = new ethers.Contract(TOKEN_B, tokenABI, signer);
+
+    setStatus("Approving...");
+    await (await tokenA.approve(ROUTER, amount)).wait();
+    await (await tokenB.approve(ROUTER, amount)).wait();
+
+    setStatus("Adding liquidity...");
+    const router = new ethers.Contract(ROUTER, routerABI, signer);
+    const tx = await router.addLiquidity(TOKEN_A, TOKEN_B, amount, amount);
+    await tx.wait();
+
+    setStatus("Liquidity added ✅");
+    updateBalances();
+
+  } catch (err) {
+    console.error(err);
+    setStatus("Liquidity failed ❌");
+  }
+}
+
+// 🔄 SWAP
+async function swapTokens() {
+  try {
+    const amount = ethers.utils.parseEther("0.1");
+
+    const token = new ethers.Contract(TOKEN_A, tokenABI, signer);
+
+    setStatus("Approving...");
+    await (await token.approve(ROUTER, amount)).wait();
+
+    setStatus("Swapping...");
+    const router = new ethers.Contract(ROUTER, routerABI, signer);
+    const tx = await router.swap(TOKEN_A, TOKEN_B, amount);
+    await tx.wait();
+
+    setStatus("Swap success ✅");
+    updateBalances();
+
+  } catch (err) {
+    console.error(err);
+    setStatus("Swap failed ❌");
+  }
+}
+
+// 🎯 BUTTON EVENTS
+document.getElementById("connectBtn").onclick = connectWallet;
+document.getElementById("mintBtn").onclick = mintToken;
+document.getElementById("liquidityBtn").onclick = addLiquidity;
+document.getElementById("swapBtn").onclick = swapTokens;
+
+</script>
+
+</body>
+</html>
